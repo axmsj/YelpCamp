@@ -24,7 +24,7 @@ app.use(methodOverride('_method'));
 
 //home page
 app.get('/', (req, res) => {
-  res.send('<h1>HOME! YELP CAMP!</h1>');
+  res.render('home');
 });
 
 // view all campgrounds
