@@ -2,7 +2,9 @@ const express = require('express');
 const path = require('path');
 const mongoose = require('mongoose');
 const ejsMate = require('ejs-mate');
+const { campgroundSchema } = require('./schemas');
 const catchAsync = require('./utils/catchAsync');
+const ExpressError = require('./utils/ExpressError');
 const methodOverride = require('method-override');
 const Campground = require('./models/campgrounds');
 
@@ -37,6 +39,16 @@ app.get(
   }),
 );
 
+const validateCampground = (req, res, next) => {
+  const { error } = campgroundSchema.validate(req.body);
+  if (error) {
+    const msg = error.details.map((el) => el.message).join(',');
+    throw new ExpressError(msg, 400);
+  } else {
+    next();
+  }
+};
+
 // new route - create a new campground
 app.get('/campgrounds/new', (req, res) => {
   res.render('campgrounds/new');
@@ -45,7 +57,10 @@ app.get('/campgrounds/new', (req, res) => {
 // create a campground
 app.post(
   '/campgrounds',
+  validateCampground,
   catchAsync(async (req, res, next) => {
+    // throws error, if user somehow submits new data that invalid.
+    // if (!req.body.campground) throw new ExpressError('Invalid Campground Data', 400);
     const campground = new Campground(req.body.campground);
     await campground.save();
     res.redirect(`/campgrounds/${campground.id}`);
@@ -71,8 +86,10 @@ app.get(
   }),
 );
 
+//edit route
 app.put(
   '/campgrounds/:id',
+  validateCampground,
   catchAsync(async (req, res) => {
     const { id } = req.params;
     const campground = await Campground.findByIdAndUpdate(id, { ...req.body.campground }, { returnDocument: 'after' });
@@ -80,6 +97,7 @@ app.put(
   }),
 );
 
+//delete route
 app.delete(
   '/campgrounds/:id',
   catchAsync(async (req, res) => {
@@ -89,8 +107,17 @@ app.delete(
   }),
 );
 
+//catches any request to a route that don't exist
+//ExpressError is create which gets sent to our custom middleware handler
+app.all('/{*splat}', (req, res, next) => {
+  next(new ExpressError('Page Not Found', 404));
+});
+
+// regards of error coming from the routes or not, catches all errors.
 app.use((err, req, res, next) => {
-  res.send('OH BOY, something went wrong');
+  const { statusCode = 500 } = err;
+  if (!err.message) err.message = 'Oh no something went wrong!';
+  res.status(statusCode).render('error', { err });
 });
 
 app.listen(3000, () => {
