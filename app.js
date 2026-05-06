@@ -3,10 +3,12 @@ const path = require('path');
 const mongoose = require('mongoose');
 const ejsMate = require('ejs-mate');
 const { campgroundSchema } = require('./schemas');
+const { reviewSchema } = require('./schemas');
 const catchAsync = require('./utils/catchAsync');
 const ExpressError = require('./utils/ExpressError');
 const methodOverride = require('method-override');
 const Campground = require('./models/campgrounds');
+const Review = require('./models/review');
 
 main().catch((err) => console.log(err, 'ERROR'));
 
@@ -49,6 +51,17 @@ const validateCampground = (req, res, next) => {
   }
 };
 
+const validateReview = (req, res, next) => {
+  console.log(req.body);
+  const { error } = reviewSchema.validate(req.body);
+  if (error) {
+    const msg = error.details.map((el) => el.message).join(',');
+    throw new ExpressError(msg, 400);
+  } else {
+    next();
+  }
+};
+
 // new route - create a new campground
 app.get('/campgrounds/new', (req, res) => {
   res.render('campgrounds/new');
@@ -72,7 +85,7 @@ app.get(
   '/campgrounds/:id',
   catchAsync(async (req, res) => {
     const { id } = req.params;
-    const campground = await Campground.findById(id);
+    const campground = await Campground.findById(id).populate('reviews');
     res.render('campgrounds/show', { campground });
   }),
 );
@@ -107,13 +120,37 @@ app.delete(
   }),
 );
 
+//creating a review - validated middleware with Joi and allow passed error handling middleware
+app.post(
+  '/campgrounds/:id/reviews',
+  validateReview,
+  catchAsync(async (req, res) => {
+    const campground = await Campground.findById(req.params.id);
+    const review = new Review(req.body.review);
+    campground.reviews.push(review);
+    await review.save();
+    await campground.save();
+    res.redirect(`/campgrounds/${campground.id}`);
+  }),
+);
+
+app.delete(
+  '/campgrounds/:id/reviews/:reviewId',
+  catchAsync(async (req, res) => {
+    const { id, reviewId } = req.params;
+    await Campground.findByIdAndUpdate(id, { $pull: { reviews: reviewId } });
+    await Review.findByIdAndDelete(reviewId);
+    res.redirect(`/campgrounds/${id}`);
+  }),
+);
+
 //catches any request to a route that don't exist
-//ExpressError is create which gets sent to our custom middleware handler
+//ExpressError message and status code, which will get sent to our custom middleware handler
 app.all('/{*splat}', (req, res, next) => {
   next(new ExpressError('Page Not Found', 404));
 });
 
-// regards of error coming from the routes or not, catches all errors.
+// regardless of error coming from the routes or not, catches all errors.
 app.use((err, req, res, next) => {
   const { statusCode = 500 } = err;
   if (!err.message) err.message = 'Oh no something went wrong!';
